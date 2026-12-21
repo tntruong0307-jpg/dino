@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Khủng Long Vượt Núi Lửa 🦖🌋</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        background: #1e1e2e;
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        color: #fff;
+        user-select: none;
+      }
+      h1 {
+        font-size: 24px;
+        margin-bottom: 12px;
+        color: #ffcc70;
+      }
+      .game-container {
+        position: relative;
+        border: 4px solid #ffcc70;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        background: linear-gradient(
+          to bottom,
+          #ff9966 0%,
+          #ff5e62 65%,
+          #3d1e26 65%,
+          #2b141a 100%
+        );
+      }
+      canvas {
+        display: block;
+        max-width: 100%;
+      }
+      .instructions {
+        margin-top: 12px;
+        font-size: 14px;
+        color: #ccc;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>🦖 Khủng Long Vượt Núi Lửa 🌋</h1>
+    <div class="game-container">
+      <canvas id="gameCanvas" width="800" height="320"></canvas>
+    </div>
+    <p class="instructions">
+      Nhấn <b>Space</b>, <b>↑</b> hoặc <b>Click / Chạm màn hình</b> để nhảy
+      &nbsp;|&nbsp; Nhấn lại để chơi mới khi thua
+    </p>
+
+    <script>
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d");
+
+      const GROUND_Y = 230;
+      let gameSpeed = 6;
+      let score = 0;
+      let highScore = 0;
+      let isGameOver = false;
+      let isStarted = false;
+      let frameCount = 0;
+
+      // Nhân vật khủng long
+      const dino = {
+        x: 80,
+        y: GROUND_Y,
+        width: 44,
+        height: 44,
+        vy: 0,
+        gravity: 0.75,
+        jumpPower: -13.5,
+        isJumping: false,
+        draw() {
+          ctx.save();
+          ctx.font = "42px Arial";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          // Lật ngang để khủng long quay mặt sang phải
+          ctx.translate(this.x + this.width / 2, this.y);
+          ctx.scale(-1, 1);
+          // Hiệu ứng lắc nhẹ khi chạy
+          const bounce =
+            !this.isJumping && isStarted && !isGameOver
+              ? Math.sin(frameCount * 0.3) * 3
+              : 0;
+          ctx.fillText("🦖", 0, bounce);
+          ctx.restore();
+        },
+        update() {
+          if (this.isJumping) {
+            this.vy += this.gravity;
+            this.y += this.vy;
+            if (this.y >= GROUND_Y) {
+              this.y = GROUND_Y;
+              this.vy = 0;
+              this.isJumping = false;
+            }
+          }
+        },
+        jump() {
+          if (!this.isJumping) {
+            this.vy = this.jumpPower;
+            this.isJumping = true;
+          }
+        },
+      };
+
+      // Danh sách núi lửa (chướng ngại vật)
+      let volcanoes = [];
+
+      function spawnVolcano() {
+        const size = Math.random() > 0.5 ? 46 : 36;
+        volcanoes.push({
+          x: canvas.width + 20,
+          y: GROUND_Y,
+          size: size,
+          draw() {
+            ctx.font = `${this.size}px Arial`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "bottom";
+            ctx.fillText("🌋", this.x + this.size / 2, this.y + 4);
+          },
+          update() {
+            this.x -= gameSpeed;
+          },
+        });
+      }
+
+      // Mây/tro bụi bay trên nền
+      let clouds = [
+        { x: 150, y: 60, size: 32, speed: 1.2 },
+        { x: 450, y: 90, size: 28, speed: 0.9 },
+        { x: 700, y: 50, size: 35, speed: 1.5 },
+      ];
+
+      function drawBackground() {
+        // Mây
+        ctx.font = "32px Arial";
+        clouds.forEach((c) => {
+          ctx.font = `${c.size}px Arial`;
+          ctx.fillText("☁️", c.x, c.y);
+          if (isStarted && !isGameOver) {
+            c.x -= c.speed;
+            if (c.x < -50) {
+              c.x = canvas.width + 50;
+              c.y = 40 + Math.random() * 60;
+            }
+          }
+        });
+
+        // Vạch mặt đất
+        ctx.fillStyle = "#ffcc70";
+        ctx.fillRect(0, GROUND_Y, canvas.width, 4);
+
+        // Điểm số
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 20px Arial";
+        ctx.textAlign = "right";
+        ctx.fillText(
+          `Điểm: ${Math.floor(score)}  |  Kỷ lục: ${Math.floor(highScore)}`,
+          canvas.width - 20,
+          35,
+        );
+      }
+
+      function checkCollision(volcano) {
+        // Thu nhỏ hitbox một chút để cảm giác chơi công bằng, dễ chịu hơn
+        const dinoBox = {
+          left: dino.x + 10,
+          right: dino.x + dino.width - 10,
+          top: dino.y - dino.height + 10,
+          bottom: dino.y - 4,
+        };
+        const volBox = {
+          left: volcano.x + 10,
+          right: volcano.x + volcano.size - 10,
+          top: volcano.y - volcano.size + 12,
+          bottom: volcano.y,
+        };
+
+        return (
+          dinoBox.right > volBox.left &&
+          dinoBox.left < volBox.right &&
+          dinoBox.bottom > volBox.top &&
+          dinoBox.top < volBox.bottom
+        );
+      }
+
+      function resetGame() {
+        volcanoes = [];
+        score = 0;
+        gameSpeed = 6;
+        dino.y = GROUND_Y;
+        dino.vy = 0;
+        dino.isJumping = false;
+        isGameOver = false;
+        isStarted = true;
+        frameCount = 0;
+      }
+
+      function handleAction() {
+        if (!isStarted || isGameOver) {
+          resetGame();
+        } else {
+          dino.jump();
+        }
+      }
+
+      // Bắt sự kiện bàn phím và chuột/cảm ứng
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space" || e.code === "ArrowUp") {
+          e.preventDefault();
+          handleAction();
+        }
+      });
+      canvas.addEventListener("mousedown", handleAction);
+      canvas.addEventListener("touchstart", (e) => {
+        e.preventDefault();
+        handleAction();
+      });
+
+      function gameLoop() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        drawBackground();
+
+        if (isStarted && !isGameOver) {
+          frameCount++;
+          score += 0.15;
+          gameSpeed = 6 + Math.min(score / 100, 8); // Tăng tốc dần theo điểm
+
+          // Sinh núi lửa ngẫu nhiên
+          if (frameCount % Math.max(55, Math.floor(95 - gameSpeed * 3)) === 0) {
+            if (Math.random() > 0.25) spawnVolcano();
+          }
+
+          dino.update();
+
+          for (let i = volcanoes.length - 1; i >= 0; i--) {
+            const v = volcanoes[i];
+            v.update();
+            v.draw();
+
+            if (checkCollision(v)) {
+              isGameOver = true;
+              if (score > highScore) highScore = score;
+            }
+
+            if (v.x + v.size < 0) {
+              volcanoes.splice(i, 1);
+            }
+          }
+        } else {
+          volcanoes.forEach((v) => v.draw());
+        }
+
+        dino.draw();
+
+        // Thông báo bắt đầu / kết thúc
+        if (!isStarted) {
+          ctx.fillStyle = "rgba(0,0,0,0.45)";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = "#fff";
+          ctx.font = "bold 28px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText(
+            "Nhấn SPACE hoặc CLICK để bắt đầu!",
+            canvas.width / 2,
+            canvas.height / 2,
+          );
+        } else if (isGameOver) {
+          ctx.fillStyle = "rgba(0,0,0,0.55)";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = "#ffcc70";
+          ctx.font = "bold 34px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText(
+            "THUA RỒI! 💥",
+            canvas.width / 2,
+            canvas.height / 2 - 15,
+          );
+          ctx.fillStyle = "#fff";
+          ctx.font = "20px Arial";
+          ctx.fillText(
+            `Điểm của bạn: ${Math.floor(score)}  —  Nhấn SPACE để chơi lại`,
+            canvas.width / 2,
+            canvas.height / 2 + 25,
+          );
+        }
+
+        requestAnimationFrame(gameLoop);
+      }
+
+      gameLoop();
+    </script>
+  </body>
+</html>
